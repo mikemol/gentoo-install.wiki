@@ -18,3 +18,5 @@ Set up new array:
 (What happens if we use a stripsize of 8KiB? The array will take longer to initialize, but how long, I wonder? That'll be 6*8KiB, or 48KiB per stripe. Let's find out how long it will take; the biggest risk is that the array will take to long to rebuild before it has too many drive failures too quickly.)
 
 `ctrl slot=2 create type=ld raid=6 drives=all stripsize=8 parityinitializationmethod=rapid`
+
+(0.61% complete, wait 60s, then...1.00%, so, 0.39% per minute, so project a total time for _rapid_ initialization at 256s, or...four and a half hours. That's not awful. And I can force prioritized array rebuilding if it comes to it. I think it's fine.)
