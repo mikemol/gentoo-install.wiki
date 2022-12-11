@@ -113,3 +113,7 @@ parted /dev/sda -- mkpart primary 34628272128B -34s
 ```
 
 The GPT scheme requires the last 34 sectors for the second copy of the partition table, hence `-34s` as the partition end.
+
+## Filesystems
+
+> This feels like it's going to be hard; the Gentoo handbook isn't very streamlined or clear WRT using systemd with EFI boot on initial setup, and I feel like I'm going to have to take multiple stabs at this. When I realized that, I decided to start taking notes on how to set this all up again.
