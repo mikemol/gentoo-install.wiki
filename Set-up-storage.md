@@ -1,3 +1,15 @@
+## How to read this page
+
+As I went back over it, it was kind of a mess. It will continue to be a mess, but at least a stylized mess:
+
+`commands and script bodies will look like this`
+
+> My internal monologue will look like this. What's in here may or may not be important; it's probably me being distracted.
+
+That ought to be enough to get on with.
+
+## storage background
+
 Disks:
 
 * fast device (fast SSD, expensive per byte)
@@ -5,9 +17,9 @@ Disks:
 
 Let's use the raid array as the boot drive, and the SSD for /home.
 
-The raid array has a dedicated controller with a write cache. It's actually pretty fast. I'm using RAID6 with 8 drives, so I get 6 data drives. Unfortunately, I don't think I'll be able to get a reasonable power of 2 for raid stripe size with 6 data drives, and I don't feel like setting aside 2 hot spares just to be able to get a power of 2, and I don't have room to add 2 more drives to get to 8 data drives.
+> The raid array has a dedicated controller with a write cache. It's actually pretty fast. I'm using RAID6 with 8 drives, so I get 6 data drives. Unfortunately, I don't think I'll be able to get a reasonable power of 2 for raid stripe size with 6 data drives, and I don't feel like setting aside 2 hot spares just to be able to get a power of 2, and I don't have room to add 2 more drives to get to 8 data drives.
 
-Without a power-of-2 raid stripe size, we're going to have some misalignments between raid stripes, partition placement, filesystem data structure arrangement. We'll have to live with that.
+> Without a power-of-2 raid stripe size, we're going to have some misalignments between raid stripes, partition placement, filesystem data structure arrangement. We'll probably have to live with that. (Edit: well, we didn't. Because parted forced us to work through it in detail.)
 
 Wipe old array:
 
@@ -15,31 +27,33 @@ Wipe old array:
 
 Set up new array:
 
-(What happens if we use a stripsize of 8KiB? The array will take longer to initialize, but how long, I wonder? That'll be 6*8KiB, or 48KiB per stripe. Let's find out how long it will take; the biggest risk is that the array will take to long to rebuild before it has too many drive failures too quickly.)
+> What happens if we use a stripsize of 8KiB? The array will take longer to initialize, but how long, I wonder? That'll be 6*8KiB, or 48KiB per stripe. Let's find out how long it will take; the biggest risk is that the array will take to long to rebuild before it has too many drive failures too quickly.
 
 `ctrl slot=2 create type=ld raid=6 drives=all stripsize=8 parityinitializationmethod=rapid`
 
-(0.61% complete, wait 60s, then...1.00%, so, 0.39% per minute, so project a total time for _rapid_ initialization at 256s, or...four and a half hours. That's not awful. And I can force prioritized array rebuilding if it comes to it. I think it's fine.)
+> (0.61% complete, wait 60s, then...1.00%, so, 0.39% per minute, so project a total time for _rapid_ initialization at 256s, or...four and a half hours. That's not awful. And I can force prioritized array rebuilding if it comes to it. I think it's fine.)
 
 So, that completed. Now let's look at the partitioning table. Because the raid is fully managed inside the controller, we ought to be able to use it as a boot drive.
 
-Hm. I hope. I'm not sure whether or not it will expose itself as an EFI device. Let's assume it will, for the moment; we're documenting each command needed to reproduce the system, so if we get it wrong, it'll be easy to redo.
+> Hm. I hope. I'm not sure whether or not it will expose itself as an EFI device. Let's assume it will, for the moment; we're documenting each command needed to reproduce the system, so if we get it wrong, it'll be easy to redo.
+
+## Partitioning
 
 So...partitioning. We'll be doing EFI boot, so GPT. We'll need an ESP partition, swap and root.
 
-Gentoo handbook suggests 256MB for ESP partition, so that's fine. Let's keep swap small, around 32GiB; the point is to have a buffer in case something runs away with RAM. And the rest for the root partition.
+> Gentoo handbook suggests 256MB for ESP partition, so that's fine. Let's keep swap small, around 32GiB; the point is to have a buffer in case something runs away with RAM. And the rest for the root partition.
 
-We'll use the NVMe drive for /home, and use bind mounts from special directories on the RAID array if I don't want to fill up the NVMe with it; both raid and NVMe will be good for low-latency writes, but NVMe will be better for low-latency reads. So stuff like the "Downloads", "Documents", "Pictures", that kind of thing, can go to raid. My steam library? High-touch stuff like ~/.local, ~/.cache, ~/.config and other dotfiles? NVMe.
+> We'll use the NVMe drive for /home, and use bind mounts from special directories on the RAID array if I don't want to fill up the NVMe with it; both raid and NVMe will be good for low-latency writes, but NVMe will be better for low-latency reads. So stuff like the "Downloads", "Documents", "Pictures", that kind of thing, can go to raid. My steam library? High-touch stuff like ~/.local, ~/.cache, ~/.config and other dotfiles? NVMe.
 
 Why can't I get parted to be happy with my partition alignments? Aha! It's reading /sys/block/sda/queue/optimal_io_size, which contains 49152, which works out to 48KiB...our RAID stripe size. No wonder! It's an odd size, and we knew it would be. But OK. We'll pad space between partitions so each partition starts at a multiple of 48KiB. That will help.
 
-Calculating this by hand is a PITA. Let's write a script. Tomorrow.
+> Calculating this by hand is a PITA. Let's write a script. Tomorrow.
 
-Ok. It's tomorrow. To be clear, I want to understand why, if parted is clever enough to know about my raid stripe size, it still uses a 512B logical sector size instead of the drive's 4096B physical sector size.
+> Ok. It's tomorrow. To be clear, I want to understand why, if parted is clever enough to know about my raid stripe size, it still uses a 512B logical sector size instead of the drive's 4096B physical sector size.
 
-It looks like parted uses the [uses the optimal_io_size alright](https://git.savannah.gnu.org/gitweb/?p=parted.git;a=blob;f=libparted/arch/linux.c;hb=8f37b28825933af9bbbac7f00cc7e23f916c7018#l3302), and it [uses BLKSSZGET to get the sector size](https://git.savannah.gnu.org/gitweb/?p=parted.git;a=blob;f=libparted/arch/linux.c;hb=8f37b28825933af9bbbac7f00cc7e23f916c7018#l770). But why does that come back as 512B instead of 4096B? It's an ioctl, so let's dip over to the kernel source. And there you have it; BLKSSZGET explicitly returns the [logical block size](https://github.com/torvalds/linux/blob/8374cfe647a1f360be3228b949dd6d753c55c19c/block/ioctl.c#L501). BLKPBSZGET is _right there next to it_, ready to return the physical block size, but parted isn't using using that. It looks like a patch to fix this was offered in 2012, but [nobody responded to it publicly](https://lists.gnu.org/archive/html/bug-parted/2012-10/msg00034.html). I tried writing an email asking for a followup, but the list software wants the reply to go to the original author, so I have no idea if there was a non-public conversation around why the patch was not taken up. :shrug: 
+> It looks like parted uses the [uses the optimal_io_size alright](https://git.savannah.gnu.org/gitweb/?p=parted.git;a=blob;f=libparted/arch/linux.c;hb=8f37b28825933af9bbbac7f00cc7e23f916c7018#l3302), and it [uses BLKSSZGET to get the sector size](https://git.savannah.gnu.org/gitweb/?p=parted.git;a=blob;f=libparted/arch/linux.c;hb=8f37b28825933af9bbbac7f00cc7e23f916c7018#l770). But why does that come back as 512B instead of 4096B? It's an ioctl, so let's dip over to the kernel source. And there you have it; BLKSSZGET explicitly returns the [logical block size](https://github.com/torvalds/linux/blob/8374cfe647a1f360be3228b949dd6d753c55c19c/block/ioctl.c#L501). BLKPBSZGET is _right there next to it_, ready to return the physical block size, but parted isn't using using that. It looks like a patch to fix this was offered in 2012, but [nobody responded to it publicly](https://lists.gnu.org/archive/html/bug-parted/2012-10/msg00034.html). I tried writing an email asking for a followup, but the list software wants the reply to go to the original author, so I have no idea if there was a non-public conversation around why the patch was not taken up. :shrug: 
 
-Well, at least now I know why it's using 512 bytes as a sector size. And because this looks like a bug in software, it seems possible to me that the definition of "sector size" might change. (Though, at this point, it looks unlikely. There's all kinds of compatibility messes involved.) So let's do our calculations in bytes, then.
+> Well, at least now I know why it's using 512 bytes as a sector size. And because this looks like a bug in software, it seems possible to me that the definition of "sector size" might change. (Though, at this point, it looks unlikely. There's all kinds of compatibility messes involved.) So let's do our calculations in bytes, then.
 
 First, we'll come up with a padding number; if partition start points aren't a multiple of this, we'll have to pad out to a multiple.
 ```
@@ -53,7 +67,7 @@ pad_partition_start() {
 
 Here's a more finished script, tested and working.
 
-(Note, this script is six kinds of awful, and is not meant for untrusted input. If you like, you can use it for understanding, but it's got all kind of injection vulnerabilities in it, so use at your own risk! I'm _expecting_ to destroy data here, anyway, and no data accessible to this machine is important, which is the only reason I'm even writing it in such a sloppy way...)
+> Note, this script is six kinds of awful, and is not meant for untrusted input. If you like, you can use it for understanding, but it's got all kind of injection vulnerabilities in it, so use at your own risk! I'm _expecting_ to destroy data here, anyway, and no data accessible to this machine is important, which is the only reason I'm even writing it in such a sloppy way...
 
 ```
 generate_parted_commands() {
@@ -90,7 +104,7 @@ gentoo ~ # parted /dev/sda mkpart primary 268517376B 34628255744B
 Information: You may need to update /etc/fstab.
 ```
 
-(I had to set part_start to PAD, as otherwise I got errors like "Warning: You requested a partition from 0.00B to 268MB (sectors 0..524288)". I'm guessing that's the GPT label at the start of the disk.)
+> I had to set part_start to PAD, as otherwise I got errors like "Warning: You requested a partition from 0.00B to 268MB (sectors 0..524288)". I'm guessing that's the GPT label at the start of the disk.
 
 Finally, the root partition, filling the disk:
 
