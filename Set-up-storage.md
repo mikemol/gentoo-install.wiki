@@ -91,6 +91,8 @@ generate_parted_commands() {
 }
 ```
 
+> Note, this section will probably get rewritten very soon; trying to figure out the differences between the handbook's setting partition types (as in, "EFI System" or "Linux filesystems") and how to express this in `parted`.
+
 Results:
 ```
 # generate_parted_commands /dev/sda $((256*1024*1024)) $((32*1024*1024*1024))
