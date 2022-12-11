@@ -117,3 +117,24 @@ The GPT scheme requires the last 34 sectors for the second copy of the partition
 ## Filesystems
 
 > This feels like it's going to be hard; the Gentoo handbook isn't very streamlined or clear WRT using systemd with EFI boot on initial setup, and I feel like I'm going to have to take multiple stabs at this. When I realized that, I decided to start taking notes on how to set this all up again.
+
+Swap's easy. Get that out of the way.
+
+`mkswap /dev/sda2`
+
+Now for the root filesystem. What are our arguments?
+
+`-b 4096` block-size.
+
+We need to know the block size for later arguments, so we'll be explicit and set it to the physical block size of our underlying disk.
+
+`-E stride=2,stripe-width=12`
+
+`stride` is our raid stripe width. Earlier, when setting up the array, this was called "strip width", and we selected 8KiB. Divide that by 4096 bytes per filesystem block, we get 2, so `stride=2`. We have 6 data disks in the array, so 2*6 is 12, so `strip-width=12`. Put another way, our we know our raid stripe size is 48KiB (see the optimal_io_size and the discussion of padding for the partition layout above.), and 48KiB/4KiB=12, so, again, `stripe-width=12`.
+
+We know the RAID controller doesn't support `discard`, so we leave that out.
+
+`-I 49152`
+
+> Honestly, I'm just curious what the impact of this on filesystem capacity is. I'd love to be able to rapidly enumerate directories with tons of dirents in them. I'm also mildly curious how this will interact with the raid array, for optimizing reads. I'll change this up later, I'm certain.
+
