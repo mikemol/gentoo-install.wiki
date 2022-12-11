@@ -257,3 +257,10 @@ Then we just wan to set a volume name, and ensure it comes in as FAT32.
 # mkfs.vfat -F 32 -l EFI_FS /dev/sda1
 ```
 
+### home
+
+This one's straightforward; no fancy raid alignment concerns, and we don't know anything meaningful about the SSD to be able to optimize for it.
+
+```
+# mkfs.ext4 -L home_fs -O sparse_super -t ext4 /dev/nvme0n1p1 
+```
