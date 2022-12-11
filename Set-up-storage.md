@@ -44,4 +44,8 @@ Well, at least now I know why it's using 512 bytes as a sector size. And because
 First, we'll come up with a padding number; if partition start points aren't a multiple of this, we'll have to pad out to a multiple.
 ```
 PAD=$(($(cat /sys/block/sda/queue/optimal_io_size)))
+pad_partition_start() {
+  local unaligned_start=$1
+  echo $((unaligned_start + (PAD - unaligned_start % PAD)))
+}
 ```
