@@ -91,7 +91,8 @@ generate_parted_commands() {
 }
 ```
 
-> Note, this section will probably get rewritten very soon; trying to figure out the differences between the handbook's setting partition types (as in, "EFI System" or "Linux filesystems") and how to express this in `parted`.
+
+We'll have to add partition types, rather than just copy/paste the parted commands. I'm not going to clean this up further right now.
 
 Results:
 ```
@@ -99,10 +100,13 @@ Results:
 parted /dev/sda mkpart primary 49152B 268484608B
 parted /dev/sda mkpart primary 268517376B 34628255744B
 # next partition starts at 34628272128B
-gentoo ~ # parted /dev/sda mkpart primary 49152B 268484608B
+gentoo ~ # parted /dev/sda mkpart primary fat32 49152B 268484608B
 Information: You may need to update /etc/fstab.
 
-gentoo ~ # parted /dev/sda mkpart primary 268517376B 34628255744B         
+gentoo ~ # parted /dev/sda set 1 esp on                                   
+Information: You may need to update /etc/fstab.
+
+gentoo ~ # parted /dev/sda mkpart primary linux-swap 268517376B 34628255744B         
 Information: You may need to update /etc/fstab.
 ```
 
@@ -111,7 +115,7 @@ Information: You may need to update /etc/fstab.
 Finally, the root partition, filling the disk:
 
 ```
-parted /dev/sda -- mkpart primary 34628272128B -34s
+parted /dev/sda -- mkpart primary ext4 34628272128B -34s
 ```
 
 The GPT scheme requires the last 34 sectors for the second copy of the partition table, hence `-34s` as the partition end.
