@@ -9,3 +9,11 @@ mount --make-rslave /mnt/gentoo/dev
 mount --bind /run /mnt/gentoo/run
 mount --make-slave /mnt/gentoo/run
 ```
+
+And the chroot
+
+```
+chroot /mnt/gentoo /bin/bash
+source /etc/profileexport
+PS1="(chroot) ${PS1}"
+```
