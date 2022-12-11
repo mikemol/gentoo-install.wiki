@@ -14,6 +14,6 @@ And the chroot
 
 ```
 chroot /mnt/gentoo /bin/bash
-source /etc/profileexport
-PS1="(chroot) ${PS1}"
+source /etc/profile
+export PS1="(chroot) ${PS1}"
 ```
