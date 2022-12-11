@@ -35,3 +35,13 @@ Why can't I get parted to be happy with my partition alignments? Aha! It's readi
 
 Calculating this is a PITA to calculate them. Let's write a script. Tomorrow.
 
+Ok. It's tomorrow. To be clear, I want to understand why, if parted is clever enough to know about my raid stripe size, it still uses a 512B logical sector size instead of the drive's 4096B physical sector size.
+
+It looks like parted uses the [uses the optimal_io_size alright](https://git.savannah.gnu.org/gitweb/?p=parted.git;a=blob;f=libparted/arch/linux.c;hb=8f37b28825933af9bbbac7f00cc7e23f916c7018#l3302), and it [uses BLKSSZGET to get the sector size](https://git.savannah.gnu.org/gitweb/?p=parted.git;a=blob;f=libparted/arch/linux.c;hb=8f37b28825933af9bbbac7f00cc7e23f916c7018#l770). But why does that come back as 512B instead of 4096B? It's an ioctl, so let's dip over to the kernel source. And there you have it; BLKSSZGET explicitly returns the [logical block size](https://github.com/torvalds/linux/blob/8374cfe647a1f360be3228b949dd6d753c55c19c/block/ioctl.c#L501). BLKPBSZGET is _right there next to it_, ready to return the physical block size, but parted isn't using using that. It looks like a patch to fix this was offered in 2012, but [nobody responded to it publicly](https://lists.gnu.org/archive/html/bug-parted/2012-10/msg00034.html). I tried writing an email asking for a followup, but the list software wants the reply to go to the original author, so I have no idea if there was a non-public conversation around why the patch was not taken up. :shrug: 
+
+Well, at least now I know why it's using 512 bytes as a sector size. And because this looks like a bug in software, it seems possible to me that the definition of "sector size" might change. So let's do our calculations in bytes, then.
+
+First, we'll come up with a padding number; if partition start points aren't a multiple of this, we'll have to pad out to a multiple.
+```
+PAD=$(($(cat /sys/block/sda/queue/optimal_io_size)))
+```
