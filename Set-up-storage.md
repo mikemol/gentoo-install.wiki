@@ -186,7 +186,16 @@ parted: invalid token: n
 Ignore/Cancel? cancel
 ```
 
-OK, what now? Why does it want the partitions aligned on 2048-sector (1MiB) boundaries? Where is it even calculating that?
+OK, what now? Why does it want the partitions aligned on 2048-sector (1MiB) boundaries? Where is it even calculating that? Ah, it [falls through](https://git.savannah.gnu.org/gitweb/?p=parted.git;a=blob;f=libparted/arch/linux.c;hb=8f37b28825933af9bbbac7f00cc7e23f916c7018#l3298) to [a default](https://git.savannah.gnu.org/gitweb/?p=parted.git;a=blob;f=include/parted/parted.in.h;hb=8f37b28825933af9bbbac7f00cc7e23f916c7018).
+
+So we have to start at 1MiB for the SSD, even though we were able to start at about 48KiB on the RAID array.
+
+```
+# parted /dev/nvme0n1 -- mkpart parimary ext4 1MiB -34s
+Information: You may need to update /etc/fstab.
+```
+
+
 
 ## Filesystems
 
