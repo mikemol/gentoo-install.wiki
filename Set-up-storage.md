@@ -46,6 +46,7 @@ First, we'll come up with a padding number; if partition start points aren't a m
 PAD=$(($(cat /sys/block/sda/queue/optimal_io_size)))
 pad_partition_start() {
   local unaligned_start=$1
-  echo $((unaligned_start + (PAD - unaligned_start % PAD)))
+  local padding=$((PAD - unaligned_start % PAD))
+  echo $((unaligned_start+(padding<PAD ? padding : 0)))
 }
 ```
