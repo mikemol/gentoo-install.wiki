@@ -39,7 +39,7 @@ Ok. It's tomorrow. To be clear, I want to understand why, if parted is clever en
 
 It looks like parted uses the [uses the optimal_io_size alright](https://git.savannah.gnu.org/gitweb/?p=parted.git;a=blob;f=libparted/arch/linux.c;hb=8f37b28825933af9bbbac7f00cc7e23f916c7018#l3302), and it [uses BLKSSZGET to get the sector size](https://git.savannah.gnu.org/gitweb/?p=parted.git;a=blob;f=libparted/arch/linux.c;hb=8f37b28825933af9bbbac7f00cc7e23f916c7018#l770). But why does that come back as 512B instead of 4096B? It's an ioctl, so let's dip over to the kernel source. And there you have it; BLKSSZGET explicitly returns the [logical block size](https://github.com/torvalds/linux/blob/8374cfe647a1f360be3228b949dd6d753c55c19c/block/ioctl.c#L501). BLKPBSZGET is _right there next to it_, ready to return the physical block size, but parted isn't using using that. It looks like a patch to fix this was offered in 2012, but [nobody responded to it publicly](https://lists.gnu.org/archive/html/bug-parted/2012-10/msg00034.html). I tried writing an email asking for a followup, but the list software wants the reply to go to the original author, so I have no idea if there was a non-public conversation around why the patch was not taken up. :shrug: 
 
-Well, at least now I know why it's using 512 bytes as a sector size. And because this looks like a bug in software, it seems possible to me that the definition of "sector size" might change. So let's do our calculations in bytes, then.
+Well, at least now I know why it's using 512 bytes as a sector size. And because this looks like a bug in software, it seems possible to me that the definition of "sector size" might change. (Though, at this point, it looks unlikely. There's all kinds of compatibility messes involved.) So let's do our calculations in bytes, then.
 
 First, we'll come up with a padding number; if partition start points aren't a multiple of this, we'll have to pad out to a multiple.
 ```
@@ -50,3 +50,51 @@ pad_partition_start() {
   echo $((unaligned_start+(padding<PAD ? padding : 0)))
 }
 ```
+
+Here's a more finished script, tested and working.
+
+(Note, this script is six kinds of awful, and is not meant for untrusted input. If you like, you can use it for understanding, but it's got all kind of injection vulnerabilities in it, so use at your own risk! I'm _expecting_ to destroy data here, anyway, and no data accessible to this machine is important, which is the only reason I'm even writing it in such a sloppy way...)
+
+```
+generate_parted_commands() {
+  local blkdev=$1 ; shift;
+  PAD=$(cat /sys/block/$(basename -- "${blkdev}")/queue/optimal_io_size)
+  part_start=${PAD}
+  pad_partition_start() {
+    local unaligned_start=$1
+    local padding=$((PAD - unaligned_start % PAD))
+    echo $((unaligned_start+(padding<PAD ? padding : 0)))
+  }
+  for part_size do
+    shift
+    [ "$part_size" = "-inf" ] && continue
+    set -- "$0" "$part_size"
+    echo "parted ${blkdev} mkpart primary ${part_start}B" "$((part_start+part_size))B"
+    next_start_unaligned=$((1+part_start+part_size))
+    part_start=$(pad_partition_start ${next_start_unaligned})
+  done
+  echo "# next partition starts at ${part_start}B"
+}
+```
+
+Results:
+```
+# generate_parted_commands /dev/sda $((256*1024*1024)) $((32*1024*1024*1024))parted /dev/sda mkpart primary 49152B 268484608B
+parted /dev/sda mkpart primary 268517376B 34628255744B
+# next partition starts at 34628272128B
+gentoo ~ # parted /dev/sda mkpart primary 49152B 268484608B
+Information: You may need to update /etc/fstab.
+
+gentoo ~ # parted /dev/sda mkpart primary 268517376B 34628255744B         
+Information: You may need to update /etc/fstab.
+```
+
+(I had to set part_start to PAD, as otherwise I got errors like "Warning: You requested a partition from 0.00B to 268MB (sectors 0..524288)". I'm guessing that's the GPT label at the start of the disk.)
+
+Finally, the root partition, filling the disk:
+
+```
+parted /dev/sda -- mkpart primary 34628272128B -34s
+```
+
+The GPT scheme requires the last 34 sectors for the second copy of the partition table, hence `-34s` as the partition end.
