@@ -118,9 +118,13 @@ The GPT scheme requires the last 34 sectors for the second copy of the partition
 
 > This feels like it's going to be hard; the Gentoo handbook isn't very streamlined or clear WRT using systemd with EFI boot on initial setup, and I feel like I'm going to have to take multiple stabs at this. When I realized that, I decided to start taking notes on how to set this all up again.
 
+### swap
+
 Swap's easy. Get that out of the way.
 
 `mkswap /dev/sda2`
+
+### root fs
 
 Now for the root filesystem. What are our arguments?
 
@@ -134,7 +138,16 @@ We need to know the block size for later arguments, so we'll be explicit and set
 
 We know the RAID controller doesn't support `discard`, so we leave that out.
 
-`-I 49152`
+`-L root_fs`
 
-> Honestly, I'm just curious what the impact of this on filesystem capacity is. I'd love to be able to rapidly enumerate directories with tons of dirents in them. I'm also mildly curious how this will interact with the raid array, for optimizing reads. I'll change this up later, I'm certain.
+Give the filesystem a label we can use later for mounting.
 
+`-O sparse_super`
+
+`sparse_super` will save us a lot of space.
+
+`-t ext4`
+
+### ESP
+
+Hunting for the right docs around this.
