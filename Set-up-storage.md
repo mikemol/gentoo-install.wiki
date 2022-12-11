@@ -33,7 +33,7 @@ We'll use the NVMe drive for /home, and use bind mounts from special directories
 
 Why can't I get parted to be happy with my partition alignments? Aha! It's reading /sys/block/sda/queue/optimal_io_size, which contains 49152, which works out to 48KiB...our RAID stripe size. No wonder! It's an odd size, and we knew it would be. But OK. We'll pad space between partitions so each partition starts at a multiple of 48KiB. That will help.
 
-Calculating this is a PITA to calculate them. Let's write a script. Tomorrow.
+Calculating this by hand is a PITA. Let's write a script. Tomorrow.
 
 Ok. It's tomorrow. To be clear, I want to understand why, if parted is clever enough to know about my raid stripe size, it still uses a 512B logical sector size instead of the drive's 4096B physical sector size.
 
