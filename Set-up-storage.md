@@ -264,3 +264,10 @@ This one's straightforward; no fancy raid alignment concerns, and we don't know 
 ```
 # mkfs.ext4 -L home_fs -O sparse_super -t ext4 /dev/nvme0n1p1 
 ```
+
+## Mounting
+
+```
+gentoo ~ # mkdir --parents /mnt/gentoo
+gentoo ~ # mount /dev/sda3 /mnt/gentoo/
+```
