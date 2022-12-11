@@ -79,7 +79,8 @@ generate_parted_commands() {
 
 Results:
 ```
-# generate_parted_commands /dev/sda $((256*1024*1024)) $((32*1024*1024*1024))parted /dev/sda mkpart primary 49152B 268484608B
+# generate_parted_commands /dev/sda $((256*1024*1024)) $((32*1024*1024*1024))
+parted /dev/sda mkpart primary 49152B 268484608B
 parted /dev/sda mkpart primary 268517376B 34628255744B
 # next partition starts at 34628272128B
 gentoo ~ # parted /dev/sda mkpart primary 49152B 268484608B
