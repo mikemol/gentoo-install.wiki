@@ -45,7 +45,9 @@ So...partitioning. We'll be doing EFI boot, so GPT. We'll need an ESP partition,
 
 > We'll use the NVMe drive for /home, and use bind mounts from special directories on the RAID array if I don't want to fill up the NVMe with it; both raid and NVMe will be good for low-latency writes, but NVMe will be better for low-latency reads. So stuff like the "Downloads", "Documents", "Pictures", that kind of thing, can go to raid. My steam library? High-touch stuff like ~/.local, ~/.cache, ~/.config and other dotfiles? NVMe.
 
-Why can't I get parted to be happy with my partition alignments? Aha! It's reading /sys/block/sda/queue/optimal_io_size, which contains 49152, which works out to 48KiB...our RAID stripe size. No wonder! It's an odd size, and we knew it would be. But OK. We'll pad space between partitions so each partition starts at a multiple of 48KiB. That will help.
+### RAID (ESP, root, swap)
+
+> Why can't I get parted to be happy with my partition alignments? Aha! It's reading /sys/block/sda/queue/optimal_io_size, which contains 49152, which works out to 48KiB...our RAID stripe size. No wonder! It's an odd size, and we knew it would be. But OK. We'll pad space between partitions so each partition starts at a multiple of 48KiB. That will help.
 
 > Calculating this by hand is a PITA. Let's write a script. Tomorrow.
 
@@ -120,6 +122,72 @@ parted /dev/sda -- mkpart primary ext4 34628272128B -34s
 
 The GPT scheme requires the last 34 sectors for the second copy of the partition table, hence `-34s` as the partition end.
 
+### NVMe (home)
+
+Mostly, we're going to dedicate the NVMe drive to /home. So its partition layout should be easier.
+
+The script I wrote above should generate reasonable values, since optimal_io_size will be read from the relevant sysfs entry.
+
+Except it fails, since the NVMe drive doesn't provide optimal_io_size:
+
+```
+# for f in $(find /sys/block/nvme0n1/queue/ -type f | sort) ; do echo "${f}" "$(cat $f)" ; done |  column -t --table-columns "file,contents"
+file                                             contents                           
+/sys/block/nvme0n1/queue/add_random              0                                  
+/sys/block/nvme0n1/queue/chunk_sectors           0                                  
+/sys/block/nvme0n1/queue/dax                     0                                  
+/sys/block/nvme0n1/queue/discard_granularity     512                                
+/sys/block/nvme0n1/queue/discard_max_bytes       2199023255040                      
+/sys/block/nvme0n1/queue/discard_max_hw_bytes    2199023255040                      
+/sys/block/nvme0n1/queue/discard_zeroes_data     0                                  
+/sys/block/nvme0n1/queue/fua                     1                                  
+/sys/block/nvme0n1/queue/hw_sector_size          512                                
+/sys/block/nvme0n1/queue/io_poll                 0                                  
+/sys/block/nvme0n1/queue/io_poll_delay           -1                                 
+/sys/block/nvme0n1/queue/io_timeout              30000                              
+/sys/block/nvme0n1/queue/iostats                 1                                  
+/sys/block/nvme0n1/queue/logical_block_size      512                                
+/sys/block/nvme0n1/queue/max_discard_segments    256                                
+/sys/block/nvme0n1/queue/max_hw_sectors_kb       512                                
+/sys/block/nvme0n1/queue/max_integrity_segments  0                                  
+/sys/block/nvme0n1/queue/max_sectors_kb          512                                
+/sys/block/nvme0n1/queue/max_segment_size        4294967295                         
+/sys/block/nvme0n1/queue/max_segments            127                                
+/sys/block/nvme0n1/queue/minimum_io_size         512                                
+/sys/block/nvme0n1/queue/nomerges                0                                  
+/sys/block/nvme0n1/queue/nr_requests             1023                               
+/sys/block/nvme0n1/queue/nr_zones                0                                  
+/sys/block/nvme0n1/queue/optimal_io_size         0                                  
+/sys/block/nvme0n1/queue/physical_block_size     512                                
+/sys/block/nvme0n1/queue/read_ahead_kb           128                                
+/sys/block/nvme0n1/queue/rotational              0                                  
+/sys/block/nvme0n1/queue/rq_affinity             1                                  
+/sys/block/nvme0n1/queue/scheduler               [none]         mq-deadline  kyber  bfq
+/sys/block/nvme0n1/queue/stable_writes           0                                  
+/sys/block/nvme0n1/queue/virt_boundary_mask      4095                               
+/sys/block/nvme0n1/queue/wbt_lat_usec            2000                               
+/sys/block/nvme0n1/queue/write_cache             write          back                
+/sys/block/nvme0n1/queue/write_same_max_bytes    0                                  
+/sys/block/nvme0n1/queue/write_zeroes_max_bytes  0                                  
+/sys/block/nvme0n1/queue/zone_append_max_bytes   0                                  
+/sys/block/nvme0n1/queue/zone_write_granularity  0                                  
+/sys/block/nvme0n1/queue/zoned                   none
+```
+
+That's annoying. Ah well. Maybe the drive's internal details don't actually conform to assumptions about that kind of thing.
+
+So we'll let parted use defaults, more or less.
+
+```
+# parted /dev/nvme0n1 -- mkpart parimary ext4 34s -34s
+Warning: The resulting partition is not properly aligned for best performance: 34s % 2048s != 0s
+Ignore/Cancel? n                                                          
+parted: invalid token: n
+Ignore/Cancel? cancel
+```
+
+OK, what now? Why does it want the partitions aligned on 2048-sector (1MiB) boundaries? Where is it even calculating that?
+
 ## Filesystems
 
 > This feels like it's going to be hard; the Gentoo handbook isn't very streamlined or clear WRT using systemd with EFI boot on initial setup, and I feel like I'm going to have to take multiple stabs at this. When I realized that, I decided to start taking notes on how to set this all up again.
@@ -156,4 +224,27 @@ Give the filesystem a label we can use later for mounting.
 
 ### ESP
 
-Hunting for the right docs around this.
+As long as the partition is set up correctly, it looks like this is pretty easy.
+
+To see that the partition is correct, check that it has the right file system and flags:
+
+```
+# parted /dev/sda print
+Model: HP LOGICAL VOLUME (scsi)
+Disk /dev/sda: 24.0TB
+Sector size (logical/physical): 512B/4096B
+Partition Table: gpt
+Disk Flags: 
+
+Number  Start   End     Size    File system     Name     Flags
+ 1      49.2kB  268MB   268MB   fat32           primary  boot, esp
+ 2      269MB   34.6GB  34.4GB  linux-swap(v1)  primary  swap
+ 3      34.6GB  24.0TB  24.0TB  ext4            primary
+```
+
+Then we just wan to set a volume name, and ensure it comes in as FAT32.
+
+```
+# mkfs.vfat -F 32 -l EFI_FS /dev/sda1
+```
+
